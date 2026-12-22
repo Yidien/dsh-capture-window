@@ -14,7 +14,7 @@
 ```
 dsh-capture/
 ├── src/host/index.ts     host 引擎:/recall 命令(近10条压缩 → 新建会话 → inject+followup)
-├── src/client/index.ts   捕获窗 + 对话视图(官方 connection.api 数据层)
+├── src/client/index.ts   捕获窗 + 对话视图(remote.commands / remote.session)
 ├── tsconfig.json         host 编译(tsc → lib/index.js)
 ├── tsdown.config.mjs     client 打包(→ dist/client.cjs)
 └── install.ps1           构建/安装/接线/重启提示
@@ -22,8 +22,10 @@ dsh-capture/
 
 ## 架构
 
+[设计决策与回归清单](https://github.com/Yidien/dsh-capture-window/blob/main/DESIGN.md) · 上下文边界、工作区继承和断线恢复。
+
 - **host 半边**：包的默认导出（`main: lib/index.js`），由 cordis 插件 loader 加载。注册 `/recall` 命令，负责压缩、建会话、注入上下文（这些需要 host 侧的 `llm.stream` 与 `agent.inject`）。
-- **client 半边**：`dsh.client` 声明 + `exports["./client"]`（`dist/client.cjs`），走官方 `ctx.connection.api`（`sessions.history/prompt/models/selectModel`、`llm.*`、`events.host/mux`）与 `connection.rpc`（选择模式由 host 侧过滤消息，避免下发 chunk 碎片），无私有 harness RPC。
+- **client 半边**：通过 `remote.commands.execute` 提交 `/recall`，用 `remote.session` 跟随、继续对话和切换模型。选择列表由 host 的 `/plugins/capture-window/messages` 路由提供。
 - 纯外挂：不改官方源码，只用官方公开的 Service / 事件 / Slot / API。
 
 ## 安装
@@ -49,5 +51,5 @@ cd dsh-capture
 
 ## 信任边界
 
-- 召回上下文只做「忠实压缩」，不接受改写；注入内容标记 `plugin/recall` 来源（非回复 prelude）。
+- 召回背景标记为 `plugin/recall`，与新问题分开发送。摘要可能遗漏信息，生成失败时可能改用原文；不想带入原对话时选「白纸」。
 - 会话本体由 DSH 持久化：关闭窗口 / 刷新 / 重启**不会**删除或归档已创建的会话；只有「便利贴」和本次运行期间的「最近列表」是内存态。
